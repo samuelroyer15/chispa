@@ -79,9 +79,10 @@ function voicePick() {
       const cur = G.getVoice();
       if (!vs.some(v => v.name === cur) && vs.length) G.setVoice((vs.find(v => /Neural2/.test(v.name)) || vs[0]).name);
       box.innerHTML = `<div style="display:flex;gap:8px"><select class="vsearch" id="cgsel" style="flex:1" aria-label="Voix Google">${vs.map(v => `<option value="${esc(v.name)}" ${v.name === G.getVoice() ? 'selected' : ''}>${esc(nice(v.name))} (${v.g === 'FEMALE' ? 'femme' : v.g === 'MALE' ? 'homme' : '—'})</option>`).join('')}</select><button class="btn sm" id="cgtest">Écouter</button></div>
-      <p class="mute" style="margin:8px 0 0">Les voix « HD » sont les plus naturelles, mais leur part gratuite est plus petite. Les voix « Neural » restent gratuites pour des centaines d’appels par mois.</p><button class="link" id="cgdel" style="margin-top:6px">Changer de clé Google</button>`;
+      <p class="mute" style="margin:8px 0 0">Les voix « HD » sont les plus naturelles, mais leur part gratuite est plus petite. Les voix « Neural » restent gratuites pour des centaines d’appels par mois.</p><div id="cgusage"></div><button class="link" id="cgdel" style="margin-top:6px">Changer de clé Google</button>`;
+      gUsage();
       $('#cgsel').onchange = e => G.setVoice(e.target.value);
-      $('#cgtest').onclick = () => { const b = $('#cgtest'); b.disabled = true; G.speak('¡Hola! Soy Chispa. ¿Qué tal estás hoy?', .95).catch(e => toast(gErr(e))).finally(() => { b.disabled = false; }); };
+      $('#cgtest').onclick = () => { const b = $('#cgtest'); b.disabled = true; G.speak('¡Hola! Soy Chispa. ¿Qué tal estás hoy?', .95).catch(e => toast(gErr(e))).finally(() => { b.disabled = false; gUsage(); }); };
       $('#cgdel').onclick = () => confirmBox('Changer de clé Google ?', 'La clé actuelle sera supprimée de ce téléphone.', 'Supprimer', () => { G.setKey(''); voicePick(); });
     }).catch(e => {
       if (!$('#cvg')) return;
@@ -91,6 +92,14 @@ function voicePick() {
     return;
   }
   localVoices(el, true);
+}
+function gUsage() {
+  const el = $('#cgusage'), G = window.CHISPA_TTS; if (!el || !G || !G.usage) return;
+  const u = G.usage(), fmt = n => n.toLocaleString('fr-FR');
+  const mois = new Date().toLocaleDateString('fr-FR', { month: 'long' });
+  const row = (lab, n) => { const pct = Math.min(100, n / 1e6 * 100); return `<div style="margin-top:8px"><div style="display:flex;justify-content:space-between;font-size:15px"><span>${lab}</span><b>${fmt(n)} / 1 000 000</b></div><div style="height:8px;border-radius:9px;background:var(--line);overflow:hidden;margin-top:4px"><i style="display:block;height:100%;width:${pct.toFixed(1)}%;background:${pct > 80 ? 'var(--bad)' : 'var(--teal)'}"></i></div></div>`; };
+  el.innerHTML = `<div style="margin-top:12px;padding-top:10px;border-top:2px solid var(--line)"><b style="font-size:15px">Consommation en ${mois}</b>${row('Voix HD', u.hd)}${row('Voix Neural', u.std)}
+  <p class="mute" style="margin:6px 0 0;font-size:14px">≈ ${fmt(Math.round((u.hd + u.std) / 1500))} appel${(u.hd + u.std) >= 3000 ? 's' : ''} de 4 min. Un appel ≈ 1 500 caractères. Compté sur ce téléphone seulement ; repart à zéro chaque mois.</p></div>`;
 }
 function gErr(e) {
   const c = e && e.code || '';
@@ -252,7 +261,7 @@ function startCall() {
   // débloque la voix sur iPhone : la première lecture doit partir du toucher
   try { if (esVoice) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.voice = esVoice; speechSynthesis.speak(u); } } catch (e) { }
   const pr = callPrefs();
-  CALL = { plan: callPlan(pr.mode), mode: pr.mode, t0: Date.now(), end: Date.now() + pr.dur * 60e3, hist: [], corr: [], verbs: 0, n: 0, phase: 'thinking', rec: false, ending: false, slow: false, buf: '', lastFr: '' };
+  CALL = { u0: (() => { const G = window.CHISPA_TTS; if (!G || !G.usage || !G.on()) return null; const u = G.usage(); return u.hd + u.std; })(), plan: callPlan(pr.mode), mode: pr.mode, t0: Date.now(), end: Date.now() + pr.dur * 60e3, hist: [], corr: [], verbs: 0, n: 0, phase: 'thinking', rec: false, ending: false, slow: false, buf: '', lastFr: '' };
   const o = document.createElement('div'); o.id = 'call'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Appel avec Chispa');
   o.innerHTML = `<div class="cbar"><div><b>Chispa</b><span id="cstatus"></span></div><div class="ctime" id="ctime">${pr.dur}:00</div><div class="cself"><span>${esc((S.name || 'M')[0].toUpperCase())}</span><small>Toi</small></div></div>
   <div class="cstage"><div class="cring"></div>${avatarSVG()}<div class="cdots"><i></i><i></i><i></i></div></div>
@@ -360,7 +369,7 @@ function endCall(bilan, early) {
   const o = $('#call'); if (!o) return;
   o.innerHTML = `<div class="cend"><div style="display:grid;place-items:center">${mascot('cheer', 130)}</div>
   <h1>${early ? 'Appel terminé' : '¡Hasta pronto!'}</h1>
-  <p class="cmeta">${Math.floor(secs / 60)} min ${String(secs % 60).padStart(2, '0')} s · ${CALL.n} réplique${CALL.n > 1 ? 's' : ''} · ${CALL.plan.mode === 'verbs' ? 'temps de verbes' : CALL.plan.mode === 'vocab' ? 'vocabulaire' : 'discussion libre'}</p>
+  <p class="cmeta">${Math.floor(secs / 60)} min ${String(secs % 60).padStart(2, '0')} s · ${CALL.n} réplique${CALL.n > 1 ? 's' : ''}${(() => { const t = (() => { const G = window.CHISPA_TTS; if (!G || !G.usage || !G.on()) return null; const u = G.usage(); return u.hd + u.std; })(); return t != null && CALL.u0 != null ? ` · voix Google : ${(t - CALL.u0).toLocaleString('fr-FR')} caractères` : ''; })()} · ${CALL.plan.mode === 'verbs' ? 'temps de verbes' : CALL.plan.mode === 'vocab' ? 'vocabulaire' : 'discussion libre'}</p>
   ${b.bravo ? `<div class="cbox"><h3>Points forts</h3>${list(b.bravo, '')}</div>` : ''}
   ${b.a_revoir ? `<div class="cbox"><h3>À retravailler</h3>${list(b.a_revoir, '')}</div>` : ''}
   <div class="cbox"><h3>Corrections${CALL.corr.length ? ` (${CALL.corr.length})` : ''}</h3>${CALL.corr.length ? CALL.corr.map(c => `<p><span class="ccx">${esc(c.dit)}</span> → <b>${esc(c.correct)}</b>${c.pourquoi ? `<br><small>${esc(c.pourquoi)}</small>` : ''}</p>`).join('') : '<p>Aucune faute relevée. ¡Muy bien!</p>'}</div>
