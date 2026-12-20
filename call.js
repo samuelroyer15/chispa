@@ -60,13 +60,54 @@ function pageCall(v) {
 /* ——— choix de la voix ——— */
 function voicePick() {
   const el = $('#cvoice'); if (!el) return;
-  if (!('speechSynthesis' in window)) return el.remove();
-  if (!ES_VOICES.length) { loadVoices(); if (!ES_VOICES.length) { el.innerHTML = '<p class="mute" style="margin:0">Aucune voix espagnole trouvée sur cet appareil.</p>'; setTimeout(voicePick, 800); return; } }
+  const G = window.CHISPA_TTS;
+  if (G && !G.getKey()) {
+    el.innerHTML = `<b>Voix naturelle de Google</b><p class="mute" style="margin:4px 0 8px">Colle ta clé Google Cloud (elle commence par « AIza »). Gratuit jusqu’à 1 million de caractères par mois.</p><div style="display:flex;gap:8px"><input class="vsearch" id="cgkey" type="password" autocomplete="off" placeholder="AIza…" aria-label="Clé Google" style="flex:1"><button class="btn sm" id="cgok">OK</button></div><div id="cvlocal" style="margin-top:14px"></div>`;
+    $('#cgok').onclick = () => { const k = $('#cgkey').value.trim(); if (!/^AIza/.test(k)) return toast('Une clé Google commence par « AIza ».'); G.setKey(k); G.setOn(true); voicePick(); };
+    return localVoices($('#cvlocal'));
+  }
+  if (G) {
+    const on = G.on();
+    el.innerHTML = `<b>Voix de Chispa</b><div class="chips" style="margin-top:8px"><button class="ch2 ${on ? 'on' : ''}" data-gv="1">Voix Google</button><button class="ch2 ${on ? '' : 'on'}" data-gv="0">Voix de l’iPhone</button></div><div id="cvg" style="margin-top:10px"></div>`;
+    el.querySelectorAll('[data-gv]').forEach(b => b.onclick = () => { G.setOn(b.dataset.gv === '1'); voicePick(); });
+    const box = $('#cvg');
+    if (!on) return localVoices(box);
+    box.innerHTML = '<p class="mute" style="margin:0">Chargement des voix…</p>';
+    G.voices().then(vs => {
+      if (!$('#cvg')) return;
+      const nice = n => n.replace('es-ES-', '').replace(/Chirp3-HD-/, 'HD · ').replace(/Neural2-/, 'Neural · ').replace(/Wavenet-/, 'WaveNet · ');
+      const cur = G.getVoice();
+      if (!vs.some(v => v.name === cur) && vs.length) G.setVoice((vs.find(v => /Neural2/.test(v.name)) || vs[0]).name);
+      box.innerHTML = `<div style="display:flex;gap:8px"><select class="vsearch" id="cgsel" style="flex:1" aria-label="Voix Google">${vs.map(v => `<option value="${esc(v.name)}" ${v.name === G.getVoice() ? 'selected' : ''}>${esc(nice(v.name))} (${v.g === 'FEMALE' ? 'femme' : v.g === 'MALE' ? 'homme' : '—'})</option>`).join('')}</select><button class="btn sm" id="cgtest">Écouter</button></div>
+      <p class="mute" style="margin:8px 0 0">Les voix « HD » sont les plus naturelles, mais leur part gratuite est plus petite. Les voix « Neural » restent gratuites pour des centaines d’appels par mois.</p><button class="link" id="cgdel" style="margin-top:6px">Changer de clé Google</button>`;
+      $('#cgsel').onchange = e => G.setVoice(e.target.value);
+      $('#cgtest').onclick = () => { const b = $('#cgtest'); b.disabled = true; G.speak('¡Hola! Soy Chispa. ¿Qué tal estás hoy?', .95).catch(e => toast(gErr(e))).finally(() => { b.disabled = false; }); };
+      $('#cgdel').onclick = () => confirmBox('Changer de clé Google ?', 'La clé actuelle sera supprimée de ce téléphone.', 'Supprimer', () => { G.setKey(''); voicePick(); });
+    }).catch(e => {
+      if (!$('#cvg')) return;
+      box.innerHTML = `<p style="margin:0;color:var(--bad)">${esc(gErr(e))}</p><button class="link" id="cgdel" style="margin-top:6px">Changer de clé Google</button>`;
+      $('#cgdel').onclick = () => { G.setKey(''); voicePick(); };
+    });
+    return;
+  }
+  localVoices(el, true);
+}
+function gErr(e) {
+  const c = e && e.code || '';
+  return c === 'bad_key' ? 'Clé Google refusée : vérifie que tu l’as copiée en entier.'
+    : c === 'forbidden' ? 'Google refuse : active « Cloud Text-to-Speech API » dans ton projet, et vérifie que la facturation est configurée.'
+      : c === 'play' ? 'Le son n’a pas démarré : touche « Écouter » à nouveau.'
+        : 'La voix Google ne répond pas' + (e && e.message ? ' (' + e.message.slice(0, 90) + ')' : '') + '.';
+}
+function localVoices(el, title) {
+  if (!el) return;
+  if (!('speechSynthesis' in window)) { el.innerHTML = ''; return; }
+  if (!ES_VOICES.length) { loadVoices(); if (!ES_VOICES.length) { el.innerHTML = '<p class="mute" style="margin:0">Aucune voix espagnole trouvée sur cet appareil.</p>'; setTimeout(() => { if (document.contains(el)) localVoices(el, title); }, 800); return; } }
   const q = v => /premium/i.test(v.voiceURI + v.name) ? ' · premium' : /enhanced|amélior|mejorad/i.test(v.voiceURI + v.name) ? ' · améliorée' : '';
   const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const good = ES_VOICES.some(v => q(v));
-  el.innerHTML = `<b>Voix de Chispa</b><div style="display:flex;gap:8px;margin-top:8px"><select class="vsearch" id="cvsel" style="flex:1" aria-label="Voix de Chispa">${ES_VOICES.map(v => { const same = ES_VOICES.filter(x => x.name === v.name && x.lang === v.lang); const nb = same.length > 1 ? ' · ' + (same.indexOf(v) + 1) : ''; return `<option value="${esc(v.voiceURI)}" ${esVoice && v.voiceURI === esVoice.voiceURI ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})${nb}${q(v)}</option>`; }).join('')}</select><button class="btn sm" id="cvtest">Écouter</button></div>
-  ${good ? '' : `<p class="mute" style="margin:8px 0 0">Pour une voix beaucoup plus naturelle, télécharge une voix espagnole « premium » ou « améliorée »${iOS ? ' : Réglages › Accessibilité › Lire et énoncer › Voix › Espagnol › Mónica (ou Jorge) › Premium. Ferme puis rouvre Chispa ensuite. Si deux voix portent le même nom, essaie les deux avec « Écouter ».' : ' dans les réglages de voix de ton appareil.'}</p>`}`;
+  el.innerHTML = `${title ? '<b>Voix de Chispa</b>' : '<b style="font-size:15px">Voix de l’iPhone</b>'}<div style="display:flex;gap:8px;margin-top:8px"><select class="vsearch" id="cvsel" style="flex:1" aria-label="Voix de l’appareil">${ES_VOICES.map(v => { const same = ES_VOICES.filter(x => x.name === v.name && x.lang === v.lang); const nb = same.length > 1 ? ' · ' + (same.indexOf(v) + 1) : ''; return `<option value="${esc(v.voiceURI)}" ${esVoice && v.voiceURI === esVoice.voiceURI ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})${nb}${q(v)}</option>`; }).join('')}</select><button class="btn sm" id="cvtest">Écouter</button></div>
+  ${good || window.CHISPA_TTS ? '' : `<p class="mute" style="margin:8px 0 0">Pour une voix plus naturelle, télécharge une voix espagnole « premium » ou « améliorée »${iOS ? ' : Réglages › Accessibilité › Lire et énoncer › Voix › Espagnol. Si deux voix portent le même nom, essaie les deux avec « Écouter ».' : ' dans les réglages de voix de ton appareil.'}</p>`}`;
   $('#cvsel').onchange = e => { S.set.voice = e.target.value; save(); flush(); loadVoices(); };
   $('#cvtest').onclick = () => { try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance('¡Hola! Soy Chispa. ¿Qué tal estás hoy?'); u.voice = esVoice; u.lang = esVoice.lang; u.rate = .95; speechSynthesis.speak(u); } catch (e) { } };
 }
@@ -139,15 +180,24 @@ function speakP(text) {
   return new Promise(res => {
     let done = false; const fin = () => { if (done) return; done = true; AV.talk = false; clearTimeout(tm); res(); };
     AV.talk = true;
-    const tm = setTimeout(fin, 2500 + text.length * 110);
+    let tm = setTimeout(fin, 2500 + text.length * 110);
+    const G = window.CHISPA_TTS, rate = .95 * S.set.rate * (CALL && CALL.slow ? .75 : 1);
+    if (G && G.on()) {
+      clearTimeout(tm); tm = setTimeout(fin, 15000 + text.length * 150); // le temps de télécharger la voix
+      G.speak(text, rate).then(fin, () => { if (!done) local(); });
+      return;
+    }
+    local();
+    function local() {
     if (esVoice) {
       try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.voice = esVoice; u.lang = esVoice.lang; u.rate = .92 * S.set.rate * (CALL && CALL.slow ? .75 : 1); u.onend = fin; u.onerror = fin; speechSynthesis.speak(u); return; } catch (e) { }
     }
     if (ttsCap) { ttsCap.speak(text, { language: 'es', rate: CALL && CALL.slow ? .75 : .92 }).then(fin, fin); return; }
     clearTimeout(tm); setTimeout(fin, 900 + text.length * 55);
+    }
   });
 }
-function stopVoice() { try { speechSynthesis.cancel(); } catch (e) { } try { ttsCap && ttsCap.stop(); } catch (e) { } AV.talk = false; }
+function stopVoice() { try { window.CHISPA_TTS && window.CHISPA_TTS.stop(); } catch (e) { } try { speechSynthesis.cancel(); } catch (e) { } try { ttsCap && ttsCap.stop(); } catch (e) { } AV.talk = false; }
 
 /* ——— objectifs de l’appel selon le mode et le niveau ——— */
 function callPlan(mode) {

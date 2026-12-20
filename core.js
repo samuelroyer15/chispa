@@ -224,6 +224,11 @@ const canSpeak = () => !!(esVoice || ttsCap);
 const listenOn = () => canSpeak() && S.set.listen && Date.now() > (S.noListenUntil || 0);
 function say(text, slow) {
   text = String(text).replace(/_+/g, '…');
+  const G = window.CHISPA_TTS;
+  if (G && G.on()) { G.speak(text.replace(/…/g, ' '), (slow ? 0.7 : 1) * S.set.rate).catch(() => sayLocal(text, slow)); return; }
+  sayLocal(text, slow);
+}
+function sayLocal(text, slow) {
   if (esVoice) {
     try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.voice = esVoice; u.lang = esVoice.lang; u.rate = (slow ? 0.6 : 1) * S.set.rate; speechSynthesis.speak(u); return; } catch (e) { }
   }

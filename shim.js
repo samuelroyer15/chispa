@@ -84,6 +84,60 @@
   }
   const dictation = makeDictation();
 
+  /* ——— voix naturelles de Google (Cloud Text-to-Speech, avec ta clé) ——— */
+  const GK = 'chispa.gkey', GV = 'chispa.gvoice';
+  const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { return ''; } };
+  const player = new Audio(); player.preload = 'auto';
+  // iOS : le lecteur doit être « débloqué » par un premier toucher
+  let unlocked = false;
+  const silent = (() => { const n = 800, b = new ArrayBuffer(44 + n * 2), d = new DataView(b); const w = (o, s) => [...s].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));
+    w(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 16000, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); w(36, 'data'); d.setUint32(40, n * 2, true);
+    return URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); })();
+  const unlock = () => { if (unlocked) return; unlocked = true; try { player.src = silent; const pr = player.play(); if (pr) pr.catch(() => { unlocked = false; }); } catch (e) { unlocked = false; } };
+  ['touchend', 'click', 'keydown'].forEach(ev => addEventListener(ev, unlock, { capture: true, passive: true }));
+  const cache = new Map();
+  let current = null;
+  async function synth(text, rate, voice) {
+    const key = ls(GK); if (!key) throw err('no_key');
+    voice = voice || ls(GV) || 'es-ES-Neural2-A';
+    const ck = voice + '|' + rate + '|' + text; if (cache.has(ck)) return cache.get(ck);
+    const r = await fetch('https://texttospeech.googleapis.com/v1/text:synthesize?key=' + encodeURIComponent(key), {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ input: { text }, voice: { languageCode: voice.slice(0, 5), name: voice }, audioConfig: { audioEncoding: 'MP3', speakingRate: rate } }),
+    });
+    if (!r.ok) { const t = await r.text(); throw err(r.status === 400 && /API key/i.test(t) ? 'bad_key' : r.status === 403 ? 'forbidden' : 'tts_' + r.status, t.slice(0, 160)); }
+    const j = await r.json();
+    const bin = atob(j.audioContent), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([u8], { type: 'audio/mpeg' }));
+    if (cache.size > 120) { const [k0, u0] = cache.entries().next().value; URL.revokeObjectURL(u0); cache.delete(k0); }
+    cache.set(ck, url); return url;
+  }
+  const gtts = {
+    on: () => !!ls(GK) && ls('chispa.gtts') !== 'off',
+    getKey: () => ls(GK), setKey: k => ls(GK, (k || '').trim()),
+    getVoice: () => ls(GV) || 'es-ES-Neural2-A', setVoice: v => ls(GV, v),
+    setOn: b => ls('chispa.gtts', b ? '' : 'off'),
+    async voices() {
+      const r = await fetch('https://texttospeech.googleapis.com/v1/voices?languageCode=es-ES&key=' + encodeURIComponent(ls(GK)));
+      if (!r.ok) { const t = await r.text(); throw err(r.status === 400 ? 'bad_key' : r.status === 403 ? 'forbidden' : 'tts_' + r.status, t.slice(0, 200)); }
+      const j = await r.json();
+      return (j.voices || []).filter(v => /Neural2|Wavenet|Chirp/i.test(v.name) && v.languageCodes.includes('es-ES')).map(v => ({ name: v.name, g: v.ssmlGender }));
+    },
+    // joue la phrase ; la promesse se termine quand la voix a fini
+    async speak(text, rate, voice) {
+      const url = await synth(String(text), Math.max(.5, Math.min(1.6, rate || 1)), voice);
+      gtts.stop();
+      return new Promise((res, rej) => {
+        const done = () => { player.onended = player.onerror = null; if (current === done) current = null; res(); };
+        current = done;
+        player.onended = done; player.onerror = () => { player.onended = player.onerror = null; current = null; rej(err('play')); };
+        player.src = url; const pr = player.play(); if (pr) pr.catch(e => { player.onended = player.onerror = null; current = null; rej(err('play', e && e.message)); });
+      });
+    },
+    stop() { try { player.pause(); } catch (e) { } if (current) { const c = current; current = null; c(); } },
+  };
+  window.CHISPA_TTS = gtts;
+
   window.CHISPA_SELF = { getKey, setKey(k) { try { if (k) localStorage.setItem(KEY, k.trim()); else localStorage.removeItem(KEY); } catch (e) { } }, mic: !!SR };
   window.claude = { use: async cap => cap === 'sample' ? (getKey() ? sample : null) : cap === 'dictation' ? dictation : null };
 
