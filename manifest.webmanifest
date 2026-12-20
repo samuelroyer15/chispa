@@ -1,0 +1,17 @@
+{
+  "name": "Chispa espagnol",
+  "short_name": "Chispa",
+  "description": "Apprendre l’espagnol depuis le français, avec une section dédiée aux verbes et aux temps.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffb020",
+  "theme_color": "#ff5a36",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
