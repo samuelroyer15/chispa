@@ -139,6 +139,7 @@ function loadLocal() {
   const v = lsGet('vs'); if (v) { VS = v.d || {}; Object.assign(VS_U, v.u || {}); }
   const c = lsGet('custom'); if (c) CUST = c;
   Conj.setCustom(S.cverbs);
+  loadVoices();
 }
 function save(...keys) {
   if (!keys.length) keys = ['prog'];
@@ -203,10 +204,20 @@ async function dbInit() {
 
 /* ——— audio : voix espagnole + effets ——— */
 let esVoice = null, ttsCap = null, AC = null;
+let ES_VOICES = [];
+function voiceScore(v) {
+  const id = (v.name + ' ' + v.voiceURI).toLowerCase(); let s = 0;
+  if (/^es[-_]es/i.test(v.lang)) s += 10; else if (/^es/i.test(v.lang)) s += 6;
+  if (/premium/.test(id)) s += 9; else if (/enhanced|amélior|mejorad|neural|natural/.test(id)) s += 6;
+  if (/google|mónica|monica|jorge|paulina|helena|elvira|alvaro|marisol|jimena|lucia|lucía/.test(id)) s += 2;
+  if (/eloquence|compact|grandma|grandpa|abuel|rocko|shelley|flo|reed|sandy/.test(id)) s -= 8;
+  return s;
+}
 function loadVoices() {
   if (!('speechSynthesis' in window)) return;
-  const vs = speechSynthesis.getVoices();
-  esVoice = vs.find(v => /^es[-_]ES/i.test(v.lang) && /google|mónica|monica|jorge|paulina|helena|elvira|alvaro/i.test(v.name)) || vs.find(v => /^es[-_]ES/i.test(v.lang)) || vs.find(v => /^es/i.test(v.lang)) || null;
+  ES_VOICES = speechSynthesis.getVoices().filter(v => /^es/i.test(v.lang)).sort((a, b) => voiceScore(b) - voiceScore(a));
+  const want = typeof S !== 'undefined' && S.set && S.set.voice;
+  esVoice = (want && ES_VOICES.find(v => v.voiceURI === want)) || ES_VOICES[0] || null;
 }
 if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
 const canSpeak = () => !!(esVoice || ttsCap);

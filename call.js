@@ -32,6 +32,7 @@ function pageCall(v) {
   <h2 class="sec">Durée</h2><div class="chips">${[3, 4].map(n => `<button class="ch2 ${pr.dur === n ? 'on' : ''}" data-cd="${n}">${n} minutes</button>`).join('')}</div>
   <button class="btn wide" id="cstart" style="margin-top:22px;min-height:60px;font-size:18px"><span style="width:26px">${I.phone}</span> Appeler Chispa</button>
   <div class="card" style="margin-top:16px" id="chow"></div>
+  <div class="card" style="margin-top:12px" id="cvoice"></div>
   ${last.length ? `<h2 class="sec">Derniers appels</h2><div class="card">${last.map(c => `<div class="set"><div><b>${esc(CALL_MODES.find(m => m.id === c.m)?.t || '')}</b><p>${esc(new Date(c.t).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))} · ${Math.round(c.s / 60)} min · ${c.n} réplique${c.n > 1 ? 's' : ''}</p></div><span class="mute">${c.c} correction${c.c > 1 ? 's' : ''}</span></div>`).join('')}</div>` : ''}`;
   const SELF = window.CHISPA_SELF;
   const how = () => {
@@ -47,13 +48,27 @@ function pageCall(v) {
           : `<b>Comment parler sur ce téléphone</b><p style="margin:4px 0 0" class="mute">Touche le champ de réponse, puis le <b>micro du clavier</b> pour dicter ta phrase, et envoie. Pour que la dictée comprenne l’espagnol, ajoute le clavier espagnol (Réglages › Général › Clavier › Claviers) et passe dessus pendant l’appel.</p>`;
     const kd = $('#ckeydel'); if (kd) kd.onclick = () => confirmBox('Changer de clé d’IA ?', 'La clé actuelle sera supprimée de ce téléphone.', 'Supprimer', () => { SELF.setKey(''); SAMPLE = null; how(); });
   };
-  how(); callCaps().then(how);
+  how(); callCaps().then(how); voicePick();
   v.onclick = e => {
     const m = e.target.closest('[data-cm]'); if (m) { pr.mode = m.dataset.cm; save(); return pageCall(v); }
     const d = e.target.closest('[data-cd]'); if (d) { pr.dur = +d.dataset.cd; save(); return pageCall(v); }
   };
   const tp = $('#ctopic'); if (tp) tp.onchange = () => { pr.topic = tp.value.trim().slice(0, 80); save(); };
   $('#cstart').onclick = () => { if (tp) pr.topic = tp.value.trim().slice(0, 80); startCall(); };
+}
+
+/* ——— choix de la voix ——— */
+function voicePick() {
+  const el = $('#cvoice'); if (!el) return;
+  if (!('speechSynthesis' in window)) return el.remove();
+  if (!ES_VOICES.length) { loadVoices(); if (!ES_VOICES.length) { el.innerHTML = '<p class="mute" style="margin:0">Aucune voix espagnole trouvée sur cet appareil.</p>'; setTimeout(voicePick, 800); return; } }
+  const q = v => /premium/i.test(v.voiceURI + v.name) ? ' · premium' : /enhanced|amélior|mejorad/i.test(v.voiceURI + v.name) ? ' · améliorée' : '';
+  const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const good = ES_VOICES.some(v => q(v));
+  el.innerHTML = `<b>Voix de Chispa</b><div style="display:flex;gap:8px;margin-top:8px"><select class="vsearch" id="cvsel" style="flex:1" aria-label="Voix de Chispa">${ES_VOICES.map(v => `<option value="${esc(v.voiceURI)}" ${esVoice && v.voiceURI === esVoice.voiceURI ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})${q(v)}</option>`).join('')}</select><button class="btn sm" id="cvtest">Écouter</button></div>
+  ${good ? '' : `<p class="mute" style="margin:8px 0 0">Pour une voix beaucoup plus naturelle, télécharge une voix espagnole « premium » ou « améliorée »${iOS ? ' : Réglages › Accessibilité › Contenu énoncé › Voix › Espagnol › Mónica (ou Jorge) › Premium. Ferme puis rouvre Chispa ensuite.' : ' dans les réglages de voix de ton appareil.'}</p>`}`;
+  $('#cvsel').onchange = e => { S.set.voice = e.target.value; save(); flush(); loadVoices(); };
+  $('#cvtest').onclick = () => { try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance('¡Hola! Soy Chispa. ¿Qué tal estás hoy?'); u.voice = esVoice; u.lang = esVoice.lang; u.rate = .95; speechSynthesis.speak(u); } catch (e) { } };
 }
 
 /* ——— avatar animé ——— */
@@ -210,8 +225,8 @@ function startCall() {
   if (DICT) {
     $('#cmic').onclick = () => toggleMic();
     DICT.onPartial(({ text }) => { if (CALL && CALL.rec) $('#cme').textContent = (CALL.buf + ' ' + text).trim(); });
-    DICT.onFinal(({ text }) => { if (CALL && CALL.rec) { CALL.buf = (CALL.buf + ' ' + text).trim(); $('#cme').textContent = CALL.buf; } });
-    DICT.onState(({ state }) => { if (!CALL) return; const m = $('#cmic'); if (m) m.classList.toggle('on', state === 'listening'); if (state === 'idle' && CALL.rec && CALL.buf) toggleMic(); });
+    DICT.onFinal(({ text }) => { if (CALL && (CALL.rec || CALL.stopping)) { CALL.buf = (CALL.buf + ' ' + text).trim(); $('#cme').textContent = CALL.buf; } });
+    DICT.onState(({ state }) => { if (!CALL) return; const m = $('#cmic'); if (m) m.classList.toggle('on', state === 'listening'); if (state === 'idle' && CALL.rec && !CALL.stopping) { if (CALL.buf) toggleMic(); else { CALL.rec = false; $('#cme').textContent = 'Je n’ai rien entendu : touche le micro et réessaie.'; } } });
   }
   CALL.timer = setInterval(tick, 500); tick();
   aiTurn(false);
@@ -230,8 +245,8 @@ function toggleMic() {
     DICT.start().catch(e => { CALL.rec = false; $('#cmic').classList.remove('on'); toast(e && e.code === 'not_granted' ? 'Micro refusé : écris ta réponse à la place.' : 'Le micro n’a pas démarré, réessaie.'); });
     return;
   }
-  CALL.rec = false;
-  Promise.resolve(DICT.stop()).catch(() => { }).finally(() => { const t = (CALL && CALL.buf || '').trim(); if (!CALL) return; if (t) userSays(t); else { $('#cme').textContent = ''; if (CALL.ending) aiTurn(true); } });
+  CALL.rec = false; CALL.stopping = true;
+  Promise.resolve(DICT.stop()).catch(() => { }).finally(() => { if (CALL) CALL.stopping = false; const t = (CALL && CALL.buf || '').trim(); if (!CALL) return; if (t) userSays(t); else { $('#cme').textContent = ''; if (CALL.ending) aiTurn(true); } });
 }
 function userSays(text) {
   if (!CALL || CALL.phase !== 'listening') return;
@@ -250,7 +265,7 @@ async function aiTurn(final) {
   catch (e) {
     if (!CALL) return;
     const code = e && e.code;
-    $('#csay').textContent = code === 'rate_limited' ? 'Trop d’appels en peu de temps : réessaie dans quelques minutes.' : code === 'not_granted' ? 'Les réponses de Chispa sont désactivées pour cette page.' : code === 'bad_key' ? 'Ta clé d’IA est refusée : vérifie-la dans l’onglet Appel.' : code === 'no_credit' ? 'Le crédit de ta clé d’IA est épuisé (console.anthropic.com › Billing).' : 'La connexion a coupé. Renvoie ta réponse.';
+    $('#csay').textContent = code === 'rate_limited' ? 'Trop d’appels en peu de temps : réessaie dans quelques minutes.' : code === 'not_granted' ? 'Les réponses de Chispa sont désactivées pour cette page.' : code === 'bad_key' ? 'Ta clé d’IA est refusée : vérifie-la dans l’onglet Appel.' : code === 'no_credit' ? 'Le crédit de ta clé d’IA est épuisé (console.anthropic.com › Billing).' : 'La connexion a coupé. Renvoie ta réponse.' + (window.CHISPA_SELF && e && e.message ? ` (${e.message})` : '');
     if (final || ['not_granted', 'rate_limited', 'bad_key', 'no_credit'].includes(code)) return endCall(null);
     const last = CALL.hist[CALL.hist.length - 1]; if (last && last.r === 'u') { CALL.hist.pop(); CALL.n--; }
     return setPhase('listening');
