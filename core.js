@@ -229,6 +229,7 @@ function say(text, slow) {
   sayLocal(text, slow);
 }
 function sayLocal(text, slow) {
+  try { window.CHISPA_AUDIO && window.CHISPA_AUDIO('playback'); } catch (e) { }
   if (esVoice) {
     try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.voice = esVoice; u.lang = esVoice.lang; u.rate = (slow ? 0.6 : 1) * S.set.rate; speechSynthesis.speak(u); return; } catch (e) { }
   }

@@ -38,6 +38,8 @@
     },
   };
 
+  const setSession = t => { try { if (navigator.audioSession && navigator.audioSession.type !== t) navigator.audioSession.type = t; } catch (e) { } };
+  window.CHISPA_AUDIO = setSession;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   function makeDictation() {
     if (!SR) return null;
@@ -52,7 +54,7 @@
           const maxT = setTimeout(() => softStop(), 25000);
           // fin unique : envoie la phrase entendue (Safari ne la marque pas toujours « finale »)
           finish = () => {
-            if (done) return; done = true; clearTimeout(silence); clearTimeout(maxT);
+            if (done) return; done = true; try { r.abort(); } catch (e) { } setSession('playback'); clearTimeout(silence); clearTimeout(maxT);
             if (rec === r) rec = null;
             if (full.trim()) emit('f', { text: full.trim() });
             emit('s', { state: 'idle' });
@@ -64,7 +66,7 @@
             let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript + ' ';
             full = t.replace(/\s+/g, ' ').trim();
             if (full) emit('p', { text: full });
-            clearTimeout(silence); silence = setTimeout(softStop, 1500); // 1,5 s de silence : on envoie
+            clearTimeout(silence); silence = setTimeout(softStop, 500); // 0,5 s de silence : on envoie
           };
           r.onerror = e => {
             const denied = e.error === 'not-allowed' || e.error === 'service-not-allowed';
@@ -72,6 +74,7 @@
             if (e.error !== 'no-speech' && e.error !== 'aborted') emit('s', { state: 'listening', reason: e.error });
           };
           r.onend = () => { if (started) finish(); };
+          setSession('play-and-record');
           r.start();
         });
       },
@@ -132,13 +135,16 @@
     // joue la phrase ; la promesse se termine quand la voix a fini
     async speak(text, rate, voice) {
       const url = await synth(String(text), Math.max(.5, Math.min(1.6, rate || 1)), voice);
-      gtts.stop();
-      return new Promise((res, rej) => {
+      gtts.stop(); setSession('playback');
+      const once = () => new Promise((res, rej) => {
         const done = () => { player.onended = player.onerror = null; if (current === done) current = null; res(); };
         current = done;
         player.onended = done; player.onerror = () => { player.onended = player.onerror = null; current = null; rej(err('play')); };
+        player.volume = 1; player.muted = false;
         player.src = url; const pr = player.play(); if (pr) pr.catch(e => { player.onended = player.onerror = null; current = null; rej(err('play', e && e.message)); });
       });
+      try { await once(); }
+      catch (e) { await new Promise(r => setTimeout(r, 350)); setSession('playback'); await once(); } // iOS : 2e essai après le micro
     },
     usage,
     stop() { try { player.pause(); } catch (e) { } if (current) { const c = current; current = null; c(); } },

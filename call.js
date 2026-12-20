@@ -198,6 +198,7 @@ function speakP(text) {
     }
     local();
     function local() {
+    try { window.CHISPA_AUDIO && window.CHISPA_AUDIO('playback'); } catch (e) { }
     if (esVoice) {
       try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.voice = esVoice; u.lang = esVoice.lang; u.rate = .92 * S.set.rate * (CALL && CALL.slow ? .75 : 1); u.onend = fin; u.onerror = fin; speechSynthesis.speak(u); return; } catch (e) { }
     }
